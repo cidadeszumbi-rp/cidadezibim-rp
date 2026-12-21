@@ -1,0 +1,14 @@
+# Configuracao pro Render (plano gratis) - servico web Node
+services:
+  - type: web
+    name: cidade-zumbi-servidor
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      # Chave secreta do ADM (dono do servidor). O valor e criado pelo
+      # Fernando no painel do Render e NUNCA fica escrito aqui no codigo.
+      - key: ADMIN_KEY
+        sync: false

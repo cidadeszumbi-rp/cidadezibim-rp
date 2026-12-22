@@ -12,10 +12,12 @@ const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 8080;
 const MAX_PLAYERS_PER_ROOM = 30;      // limite por servidor/sala
-const MAX_MESSAGE_BYTES = 4096;       // protecao contra mensagem gigante
+const MAX_MESSAGE_BYTES = 16384;      // sinalizacao de voz (SDP) cabe; resto continua validado
 const CHAT_MIN_INTERVAL_MS = 400;     // protecao basica contra spam de chat
 const STATE_MIN_INTERVAL_MS = 30;     // posicao no maximo ~33x por segundo
 const ADMIN_MIN_INTERVAL_MS = 300;    // protecao basica contra spam de comando
+const VOICE_MIN_INTERVAL_MS = 25;     // sinalizacao do microfone (WebRTC)
+const VOICE_KINDS = ['mic', 'offer', 'answer', 'ice', 'bye', 'hora'];
 const HEARTBEAT_MS = 30000;
 const ADMIN_KEY = typeof process.env.ADMIN_KEY === 'string' ? process.env.ADMIN_KEY : '';
 
@@ -118,11 +120,12 @@ wss.on('connection', (ws) => {
         color: cleanColor(msg.color),
         outfit: cleanText(msg.outfit, 30),
         x: 0, y: 0, z: 0, rot: 0, anim: 'parado',
-        lastChatAt: 0, lastStateAt: 0, lastAdminAt: 0, removed: false,
+        lastChatAt: 0, lastStateAt: 0, lastAdminAt: 0, lastVoiceAt: 0, removed: false,
       };
       room.set(player.id, player);
       send(ws, {
         type: 'welcome',
+        voice: true, // este servidor repassa a sinalizacao do microfone
         id: player.id,
         room: roomName,
         role: player.role,
@@ -236,6 +239,30 @@ wss.on('connection', (ws) => {
       }
 
       send(ws, { type: 'error', code: 'comando_desconhecido', message: 'Comando de ADM desconhecido.' });
+      return;
+    }
+
+    // Microfone (voz WebRTC): o servidor so REPASSA a sinalizacao
+    // (quem ta de mic ligado, oferta/resposta, candidatos) — a voz
+    // vai direto de celular pra celular, nao passa por aqui.
+    // {type:"voice", to:<id ou 0 pra sala>, data:{k:"mic"|"offer"|...}}
+    // k:"hora" e o ADM mudando a hora do dia pra sala toda: so ADM.
+    if (msg.type === 'voice') {
+      const now = Date.now();
+      if (now - player.lastVoiceAt < VOICE_MIN_INTERVAL_MS) return;
+      player.lastVoiceAt = now;
+      const data = msg.data;
+      if (!data || typeof data !== 'object' || !VOICE_KINDS.includes(data.k)) return;
+      if (JSON.stringify(data).length > 12000) return;
+      if (data.k === 'hora' && player.role !== 'adm') return; // so o dono muda a hora
+      const room = rooms.get(player.room);
+      const to = Number(msg.to) || 0;
+      if (to) {
+        const target = room.get(to);
+        if (target && target.id !== player.id) send(target.ws, { type: 'voice', id: player.id, data });
+      } else {
+        broadcast(player.room, { type: 'voice', id: player.id, data }, player.id);
+      }
       return;
     }
 

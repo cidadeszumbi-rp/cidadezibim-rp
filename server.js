@@ -1,5 +1,8 @@
-// Servidor online da Cidade Zumbi RP
-// Duas salas: "servidor1" e "servidor2" (dois mapas).
+// Servidor online da Cidade Zumbi RP + SG Vida Louca
+// Cidade Zumbi: "servidor1" e "servidor2" (dois mapas).
+// SG Vida Louca: sala com codigo "sg-XXXXXX" (criada na hora, some vazia).
+// O codigo da sala so aparece pra quem entrou nela (welcome); nunca e
+// mandado pra sala toda nem pra lista publica.
 // Leve, sem banco de dados: quem entra aparece pros outros da mesma sala.
 // ADM: quem entrar com a chave certa vira ADM. A chave vem SOMENTE da
 // variavel de ambiente ADMIN_KEY (configurada no painel do Render).
@@ -28,6 +31,23 @@ const JOBS = ['civil', 'policia', 'exercito', 'hospital', 'bombeiro',
 // salas: nome -> Map(id -> jogador)
 const rooms = new Map(ROOMS.map((r) => [r, new Map()]));
 let nextId = 1;
+const SG_ROOM_RE = /^sg-[A-Z0-9]{4,8}$/;
+const MAX_SG_ROOMS = 200;
+function getRoom(name) {
+  if (rooms.has(name)) return rooms.get(name);
+  if (!SG_ROOM_RE.test(name)) return null;
+  let sgCount = 0;
+  for (const key of rooms.keys()) if (key.startsWith('sg-')) sgCount++;
+  if (sgCount >= MAX_SG_ROOMS) return null;
+  const room = new Map();
+  rooms.set(name, room);
+  return room;
+}
+function dropRoomIfEmpty(name) {
+  if (name.startsWith('sg-') && rooms.get(name) && rooms.get(name).size === 0) {
+    rooms.delete(name);
+  }
+}
 
 function cleanText(value, maxLen) {
   if (typeof value !== 'string') return '';
@@ -103,8 +123,14 @@ wss.on('connection', (ws) => {
     // O dono entra como ADM mandando tambem adminKey com a chave secreta dele.
     if (msg.type === 'join') {
       if (player) return;
-      const roomName = ROOMS.includes(msg.room) ? msg.room : 'servidor1';
-      const room = rooms.get(roomName);
+      const wanted = typeof msg.room === 'string' ? msg.room : '';
+      const roomName = ROOMS.includes(wanted) || SG_ROOM_RE.test(wanted) ? wanted : 'servidor1';
+      const room = getRoom(roomName);
+      if (!room) {
+        send(ws, { type: 'error', message: 'Muitas salas abertas, tenta de novo daqui a pouco.' });
+        ws.close();
+        return;
+      }
       if (room.size >= MAX_PLAYERS_PER_ROOM) {
         send(ws, { type: 'error', message: 'Servidor cheio, tenta o outro servidor.' });
         ws.close();
@@ -231,6 +257,7 @@ wss.on('connection', (ws) => {
         const reason = cleanText(msg.reason, 100) || 'Você foi expulso pelo ADM.';
         target.removed = true;
         room.delete(target.id);
+        dropRoomIfEmpty(player.room);
         send(target.ws, { type: 'kicked', reason, by: displayName(player) });
         broadcast(player.room, { type: 'playerLeave', id: target.id, reason: 'expulso' });
         target.ws.close(4001, 'Expulso pelo ADM');
@@ -272,9 +299,13 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     if (!player) return;
     if (!player.removed) {
-      rooms.get(player.room).delete(player.id);
-      broadcast(player.room, { type: 'playerLeave', id: player.id });
-      console.log(`[sai] ${displayName(player)} do ${player.room} - ${rooms.get(player.room).size} online`);
+      const room = rooms.get(player.room);
+      if (room) {
+        room.delete(player.id);
+        broadcast(player.room, { type: 'playerLeave', id: player.id });
+        console.log(`[sai] ${displayName(player)} do ${player.room} - ${room.size} online`);
+        dropRoomIfEmpty(player.room);
+      }
     }
     player = null;
   });

@@ -1,1 +1,17 @@
-{"dependencies":{"ws":"^8.18.0"},"description":"Servidor online da Cidade Zumbi RP - duas salas (servidor 1 e servidor 2)","engines":{"node":">=18"},"main":"server.js","name":"cidade-zumbi-servidor","scripts":{"start":"node server.js","test":"node test.js"},"version":"1.0.0"}
+{
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "description": "Servidor online da Cidade Zumbi RP - duas salas (servidor 1 e servidor 2)",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "server.js",
+  "name": "cidade-zumbi-servidor",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node test-account.js",
+    "test:account": "node test-account.js"
+  },
+  "version": "1.0.0"
+}

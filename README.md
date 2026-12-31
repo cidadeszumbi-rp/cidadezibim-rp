@@ -33,6 +33,8 @@ Isso sobe o servidor, conecta clientes de teste, troca posição e chat
 entre eles, confere que os dois servidores ficam separados e testa o
 ADM: chave certa vira ADM, sem chave (ou com chave errada) não vira,
 ADM expulsa e manda aviso, jogador comum tentando recebe recusa.
+Depois roda o `test-account.js`, da conta do SG Vida Louca por e-mail
+(só ela: `npm run test:account`).
 
 ## Hospedar grátis no Render (primeira opção)
 
@@ -91,8 +93,9 @@ nem o Fernando. É a proteção funcionando.
   (pode demorar quase um minuto). Depois fica rápido.
 - Tem limite de horas grátis por mês; pra teste e começo, aguenta.
 - Sem banco de dados: fechou o servidor, some quem tava online
-  (normal — jogador entra de novo). Dinheiro, nível e casa continuam
-  salvos só na partida, igual hoje, até existir conta de jogador.
+  (normal — jogador entra de novo). A conta do SG Vida Louca por
+  e-mail salva num arquivo (ver a seção dela no fim) — sem volume
+  persistente na hospedagem, esse arquivo some ao republicar.
 
 ## Formato das mensagens (pro jogo usar)
 
@@ -135,8 +138,96 @@ Trabalhos aceitos: `civil`, `policia`, `exercito`, `hospital`,
 - Ligar o jogo neste servidor (botão Servidor 1 / Servidor 2, criar
   personagem, ver os outros bonecos andando na cidade, campo da chave
   de ADM na entrada e botões de expulsar/aviso pro Fernando).
-- Conta de jogador com senha de verdade (hoje entra só com nome) e
-  salvar dinheiro/nível/casa no servidor.
+- Publicar a conta do SG Vida Louca por e-mail (sem senha, escolha do
+  Fernando) só com aprovação dele, com volume persistente — ver a
+  seção dela no fim. Conta com senha não é o plano dele.
 - Regras no servidor (quem pode prender quem, salário, dono do morro)
   pra ninguém trapacear mexendo no jogo.
 - Se muita gente jogar, sair do plano grátis pra não dormir nem lotar.
+
+## SG Vida Louca: sala com código (2026-12-28, ainda não publicado)
+Além de `servidor1`/`servidor2`, o servidor aceita sala `sg-XXXXXX`
+(4 a 8 letras/números maiúsculos), criada na hora e apagada quando
+esvazia (máx. 200 salas, 30 jogadores por sala). É a sala com código
+do SG Vida Louca: um cria, passa o código pro amigo, os dois se veem
+andando. O código só aparece pra quem entrou na sala. **Ainda não foi
+publicado no Railway** — lá segue o código antigo até o Fernando
+aprovar atualizar.
+
+## SG Vida Louca: conta só por e-mail, sem senha (ainda não publicado)
+
+O Fernando escolheu conta **só com e-mail, sem senha**: a pessoa digita
+o e-mail, entra, e o progresso volta em qualquer celular com o mesmo
+e-mail. **Nada disso foi publicado** — só entra no ar quando o Fernando
+aprovar atualizar o servidor, e a conta só funciona no jogo depois que
+o jogo for ligado nesses endereços.
+
+### Limite de segurança (papo reto)
+
+Sem senha, **quem souber o e-mail de alguém consegue entrar na conta
+dela e trocar o save**. Não tem como impedir isso sem senha ou código
+de confirmação — foi a escolha pra ser simples. Por isso aqui só vai
+progresso de jogo (nome, dinheiro do jogo, missão, roupa, itens,
+carros), nunca nada sensível. O e-mail não fica gravado em texto puro:
+o arquivo guarda só o `sha256` do e-mail (minúsculo, sem espaço nas
+pontas), mas isso não é cofre — quem já sabe o e-mail entra do mesmo
+jeito.
+
+### Endereços (JSON, sempre POST)
+
+`POST /sg/account/login` — entrar / criar conta:
+
+```json
+{"email": "pessoa@exemplo.com", "save": {...}, "baseRevision": 3}
+```
+
+- `save` e `baseRevision` são opcionais no login.
+- E-mail novo: cria a conta na **revisão 1** (com o `save` mandado, ou
+  com o save padrão) e responde `{"ok":true,"isNew":true,"conflict":false,"revision":1,"save":{...}}`.
+- E-mail que já existe, sem `save`: devolve o save guardado e a revisão.
+- Com `save` e `baseRevision` igual à revisão do servidor: atualiza e
+  a revisão sobe 1.
+- Com `save` diferente e revisão velha (ou sem revisão): **não
+  sobrescreve**. Responde `conflict:true` com o save e a revisão do
+  servidor, pro jogo perguntar qual save a pessoa quer manter.
+
+`POST /sg/account/save` — salvar o progresso:
+
+```json
+{"email": "pessoa@exemplo.com", "save": {...}, "baseRevision": 3}
+```
+
+- Só salva se `baseRevision` for a revisão atual do servidor; salvando,
+  a revisão sobe 1 e a resposta traz a revisão nova (o jogo guarda ela
+  pro próximo save).
+- Revisão velha: recusa com **409** e `conflict:true` + save do
+  servidor, sem apagar nada.
+- `force:true` salva por cima mesmo com revisão velha. Só mandar isso
+  quando a pessoa escolheu de propósito ficar com o save deste
+  aparelho, sabendo que apaga o do servidor.
+- E-mail ainda sem conta: cria na revisão 1 com esse save.
+- Save igual ao que já está no servidor não sobe revisão nem dá conflito.
+
+O `save` só aceita estes campos (o resto é descartado, valores são
+limitados a faixas sãs, campo que não veio mantém o valor guardado):
+`name`, `money`, `missionIndex`, `missionStage`, `outfit` (4 itens),
+`inventory` (`lanche`, `agua`, `remedio`), `energy`, `ownedCars`,
+`garageCarVariant` e `ownedCarHealth`. E-mail inválido responde 400
+`invalid_email`. Corpo máximo de 16 KB e limite básico de pedidos por
+minuto por IP/conta (429 `rate_limited`) seguram abuso simples.
+
+### Onde as contas ficam guardadas (cuidado ao publicar)
+
+As contas ficam num arquivo JSON, escrito de forma atômica (temporário
++ rename, pra não estragar se cair no meio). O caminho vem da variável
+de ambiente **`SG_ACCOUNT_DATA_FILE`**; sem ela, é `./sg-accounts.json`
+ao lado do `server.js`.
+
+**Na hospedagem (Railway/Render), o disco comum é apagado quando o
+serviço reinicia ou republica.** Pra conta não sumir, antes de publicar
+precisa de **volume persistente** montado no serviço e a variável
+`SG_ACCOUNT_DATA_FILE` apontando pra dentro dele (ex.:
+`/data/sg-accounts.json`). Sem volume, funciona até o próximo reinício
+e depois todo mundo "perde" a conta — não publicar assim sem avisar o
+Fernando e ele aprovar sabendo disso. O arquivo de contas nunca vai pro
+GitHub (já está no `.gitignore`).

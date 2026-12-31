@@ -1,0 +1,5 @@
+# Contas do SG Vida Louca (save dos jogadores): nunca subir pro GitHub
+sg-accounts.json
+sg-accounts.json.corrupt-*
+.sg-accounts-*.tmp
+node_modules/
